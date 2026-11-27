@@ -2,7 +2,7 @@ import type { Fighter } from '../types'
 import { hexToRgb } from '../renderer'
 
 export function drawFighter(ctx: CanvasRenderingContext2D, f: Fighter, time: number): void {
-  const { x, y, width, height, facing, animState, animFrame, character, isBlocking, hurtTimer, stunTimer } = f
+  const { x, y, width, height, facing, animState, animFrame, character, isBlocking, hurtTimer, stunTimer, attackTimer, currentAttackType } = f
   const cx = x + width / 2
   const bounce = animState === 'idle' ? Math.sin(time * 3 + (f.playerNum === 2 ? Math.PI : 0)) * 2 : 0
   const dy = animState === 'jump' ? 0 : bounce
@@ -187,19 +187,78 @@ export function drawFighter(ctx: CanvasRenderingContext2D, f: Fighter, time: num
     ctx.stroke()
   }
 
-  // Arms
+  // Character-specific strike poses are drawn from the existing attack timer.
   const armSwing = animState === 'walk' ? Math.sin(animFrame * 1.5) * 8 : 0
-  const attackArm = animState === 'attack' ? 25 : animState === 'special' ? 35 : animState === 'ultimate' ? 40 : 0
+  const striking = animState === 'attack' || animState === 'special' || animState === 'ultimate'
+  const progress = striking ? Math.max(0, Math.min(1, 1 - attackTimer / (currentAttackType === 'heavy' ? 0.45 : currentAttackType === 'special' ? 0.8 : currentAttackType === 'ultimate' ? 2 : 0.3))) : 0
+  const snap = Math.sin(progress * Math.PI)
+  const reach = (currentAttackType === 'heavy' ? 34 : 22) * snap
+  const isSukuna = character.id === 'sukuna'
+  const isMegumi = character.id === 'megumi'
+  const isGojo = character.id === 'gojo'
 
   ctx.fillStyle = bodyCol
-  // Left arm
+  // Rear arm: Megumi guards close; other fighters counter-swing.
+  ctx.save()
+  if (striking) ctx.rotate((isMegumi ? -0.25 : 0.18) * snap)
   ctx.beginPath()
   ctx.roundRect(cx - 34, bodyY - 35 - armSwing, 14, 40, 5)
   ctx.fill()
-  // Right arm (attack arm)
-  ctx.beginPath()
-  ctx.roundRect(cx + 20 + attackArm, bodyY - 38, 14, 42, 5)
-  ctx.fill()
+  ctx.restore()
+
+  // Lead arm: individual silhouettes—Yuji drives forward, Megumi snaps a jab,
+  // Gojo flicks with a compact Infinity ripple, Sukuna sweeps a long slash.
+  ctx.save()
+  if (striking) {
+    if (isSukuna) {
+      ctx.translate(cx + 22, bodyY - 28)
+      ctx.rotate(-0.48 * snap)
+      ctx.fillStyle = '#F8FAFC'
+      ctx.beginPath(); ctx.roundRect(0, -8, 30 + reach, 16, 6); ctx.fill()
+    } else if (isGojo) {
+      ctx.translate(cx + 20, bodyY - 26)
+      ctx.rotate(-0.08 * snap)
+      ctx.beginPath(); ctx.roundRect(0, -7, 25 + reach * 0.7, 14, 7); ctx.fill()
+    } else if (isMegumi) {
+      ctx.translate(cx + 18, bodyY - 29)
+      ctx.rotate(0.24 * snap)
+      ctx.beginPath(); ctx.roundRect(0, -7, 20 + reach * 0.65, 14, 6); ctx.fill()
+    } else {
+      ctx.translate(cx + 18, bodyY - 27)
+      ctx.rotate(-0.16 * snap)
+      ctx.beginPath(); ctx.roundRect(0, -8, 24 + reach, 16, 7); ctx.fill()
+    }
+  } else {
+    ctx.beginPath(); ctx.roundRect(cx + 20, bodyY - 38, 14, 42, 5); ctx.fill()
+  }
+  ctx.restore()
+
+  if (striking && snap > 0.08) {
+    const fistX = cx + (isSukuna ? 62 : isGojo ? 47 : 52) + reach
+    const fistY = bodyY - (isSukuna ? 33 : 20) + (isSukuna ? -12 * snap : 0)
+    const tint = isSukuna ? '#FF5A36' : isGojo ? '#C084FC' : isMegumi ? '#60A5FA' : '#FF7777'
+    ctx.save()
+    ctx.globalAlpha = 0.72 * snap
+    ctx.strokeStyle = tint
+    ctx.lineWidth = isSukuna ? 5 : 3
+    ctx.shadowColor = tint
+    ctx.shadowBlur = 12
+    ctx.beginPath()
+    if (isSukuna) {
+      ctx.moveTo(fistX - 34, fistY + 23); ctx.lineTo(fistX + 8, fistY - 20)
+      ctx.moveTo(fistX - 22, fistY + 29); ctx.lineTo(fistX + 17, fistY - 10)
+    } else if (isGojo) {
+      ctx.ellipse(fistX - 8, fistY, 19 + 8 * snap, 12 + 4 * snap, 0, 0, Math.PI * 2)
+      ctx.ellipse(fistX - 8, fistY, 29 + 10 * snap, 18 + 5 * snap, 0, 0, Math.PI * 2)
+    } else if (isMegumi) {
+      ctx.moveTo(fistX - 28, fistY + 4); ctx.quadraticCurveTo(fistX - 8, fistY - 18, fistX + 12, fistY)
+    } else {
+      ctx.moveTo(fistX - 32, fistY + 9); ctx.lineTo(fistX - 8, fistY + 2)
+      ctx.moveTo(fistX - 25, fistY - 1); ctx.lineTo(fistX - 4, fistY - 6)
+    }
+    ctx.stroke()
+    ctx.restore()
+  }
 
   if (character.id === 'gojo') {
     // Violet sleeve piping from the reference outfit
@@ -219,7 +278,7 @@ export function drawFighter(ctx: CanvasRenderingContext2D, f: Fighter, time: num
     ctx.shadowColor = animState === 'ultimate' ? '#FFCC00' : animState === 'special' ? col.special : col.primary
     ctx.shadowBlur = animState === 'ultimate' ? 30 : animState === 'special' ? 20 : 8
     ctx.beginPath()
-    ctx.arc(cx + 36 + attackArm, bodyY - 20, 10 + (animState === 'ultimate' ? 5 : 0), 0, Math.PI * 2)
+    ctx.arc(cx + 36 + reach, bodyY - (isSukuna ? 33 : 20) - (isSukuna ? 12 * snap : 0), 10 + (animState === 'ultimate' ? 5 : 0), 0, Math.PI * 2)
     ctx.fill()
     
     ctx.shadowBlur = 0
